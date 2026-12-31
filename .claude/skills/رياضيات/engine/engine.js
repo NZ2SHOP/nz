@@ -144,7 +144,9 @@ function tex(src, x, y, em, { col = P.text, a = 1, max = 860, wipe = 1 } = {}) {
 
 // صورة بقص cover داخل بطاقة، مع ضبابية عمق
 const pic = (src, x, y, w, h, { r = 36, blur = 0, a = 1 } = {}) => save(() => { const im = IMG[src], k = Math.max(w / im.width, h / im.height), sw = w / k, sh = h / k; c.globalAlpha *= a; if (blur > .5) c.filter = `blur(${blur.toFixed(1)}px)`; c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 40; c.shadowOffsetY = 16; c.fillStyle = '#222'; c.beginPath(); c.roundRect(x - w / 2, y - h / 2, w, h, r); c.fill(); c.shadowColor = 'transparent'; c.clip(); c.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, x - w / 2, y - h / 2, w, h); });
-function clouds(y, t, a = 1) { save(() => { c.globalAlpha *= a; for (let i = 0; i < 16; i++) { const x = (i * 173 + t * 14 * (i % 3 + 1)) % 1500 - 200, yy = y + 90 * Math.sin(i * 2.1) + (i % 4) * 60, R = 190 + 70 * Math.sin(i * 5.3), g = c.createRadialGradient(x, yy, 0, x, yy, R); g.addColorStop(0, 'rgba(238,238,240,.6)'); g.addColorStop(1, 'rgba(238,238,240,0)'); c.fillStyle = g; c.fillRect(x - R, yy - R, 2 * R, 2 * R); } }); }
+function clouds(y, t, a = 1) { // طبقة ممتلئة: قاعدة متدرجة + نتوءات، حتى ما تظهر فراغات
+  save(() => { c.globalAlpha *= a; const b = c.createLinearGradient(0, y - 60, 0, y + 330); b.addColorStop(0, 'rgba(226,226,230,0)'); b.addColorStop(1, 'rgba(226,226,230,.96)'); c.fillStyle = b; c.fillRect(0, y - 60, W, H);
+    for (let i = 0; i < 34; i++) { const x = (i * 137 + t * 16 * (i % 3 + 1)) % 1560 - 240, yy = y + 70 + 60 * Math.sin(i * 2.1) + (i % 5) * 75, R = 150 + 60 * Math.sin(i * 5.3), l = 214 + (i * 37) % 38, g = c.createRadialGradient(x, yy, 0, x, yy, R); g.addColorStop(0, `rgba(${l},${l},${l + 3},.62)`); g.addColorStop(.5, `rgba(${l},${l},${l + 3},.3)`); g.addColorStop(1, `rgba(${l},${l},${l + 3},0)`); c.fillStyle = g; c.fillRect(x - R, yy - R, 2 * R, 2 * R); } }); }
 
 function mark(y, R, k, a, o = {}) { // صورة الشعار إن وُجدت تنكشف بزاوية دوّارة، وإلا الشعار الهندسي
   if (!IMG.logo) return geo(y, R, k);
@@ -177,6 +179,20 @@ const ICON = { // وحدة الرسم: مربع -1..1
   heart: p => { p.moveTo(0, .85); p.bezierCurveTo(-1.5, -.2, -.6, -1.2, 0, -.4); p.bezierCurveTo(.6, -1.2, 1.5, -.2, 0, .85); },
 };
 
+// ===== المدرس المعزول (footage.matte). track يثبّت حجم الرأس ومكانه رغم اختلاف كادرات المصدر =====
+let FG = null, NOW = 0, SRC = t => t;
+// track: [{from, top, h, x, cut}] نسب من الصورة: أعلى الرأس، ارتفاع الرأس حتى الذقن، مركزه، وآخر سطر نظيف
+function person(top, head, dx = 0, { fade = 170 } = {}) {
+  if (!FG) return top + head * 2; const st = SRC(NOW), q = [...C.footage.track].reverse().find(q => st >= q.from - .001) || C.footage.track[0], S = head / (q.h * FG.height), w = FG.width * S, h = FG.height * S, x = CX + dx - q.x * w, y = top - q.top * h, base = Math.min(H + fade, y + (q.cut || 1) * h);
+  const o = person.cv ||= Object.assign(document.createElement('canvas'), { width: W, height: H }), g = o.getContext('2d'); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, H); g.save(); g.beginPath(); g.rect(0, 0, W, base); g.clip(); g.imageSmoothingQuality = 'high'; g.drawImage(FG, x, y, w, h); g.restore();
+  g.globalCompositeOperation = 'destination-out'; const m = g.createLinearGradient(0, base - fade, 0, base); m.addColorStop(0, 'rgba(0,0,0,0)'); m.addColorStop(1, '#000'); g.fillStyle = m; g.fillRect(0, base - fade, W, H);
+  save(() => { c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 46; c.shadowOffsetY = 10; c.drawImage(o, 0, 0); }); return base;
+}
+const STAGE = { white: ['#FFFFFF', '#9A9A9A', '#111111'], black: ['#161616', '#000000', '#FFFFFF'], red: ['#F01A12', '#A50D07', '#FFFFFF'] };
+function stage(bg, from, k) { // قلب لون المسرح بدائرة تكبر
+  const fill = b => { const g = c.createRadialGradient(CX, 900, 250, CX, 900, 1250); g.addColorStop(0, STAGE[b][0]); g.addColorStop(1, STAGE[b][1]); c.fillStyle = g; c.fillRect(0, 0, W, H); };
+  if (from && k < 1) { fill(from); save(() => { c.beginPath(); c.arc(CX, 760, 1500 * k, 0, TAU); c.clip(); fill(bg); }); } else fill(bg);
+}
 const N = 8, ORB = 300, DOT = 78, SMALL = 40;
 const node = (i, r = ORB, rot = 0) => { const a = i / N * TAU + rot; return [CX + r * Math.cos(a), CY + r * Math.sin(a)]; };
 
@@ -345,8 +361,38 @@ const SCENES = {
   } },
   // بطاقة ملخص للحفظ: صفوف + دعوة واحدة
   info: { d: 3.4, cues: s => [[.05, 'whoosh'], ...s.rows.map((_, i) => [.35 + i * .22, 'tick']), [1.3, 'hit']], draw(t, d, s) {
-    text(s.text, 440, 124, t, { t0: .05 }); s.rows.forEach((q, i) => { const k = outExpo(seg(t, .35 + i * .22, .85 + i * .22)), y = 660 + i * 205; if (k <= 0) return; save(() => { c.globalAlpha *= k; const w = 880 * mix(.7, 1, k); c.fillStyle = PAPER ? '#FFFFFF' : rgba(P.text, .1); c.shadowColor = 'rgba(0,0,0,.14)'; c.shadowBlur = 28; c.shadowOffsetY = 8; c.beginPath(); c.roundRect(CX - w / 2, y - 82, w, 164, 34); c.fill(); c.shadowColor = 'transparent'; c.direction = 'rtl'; c.textAlign = 'right'; c.font = `700 46px ${BODY}`; c.fillStyle = P.accent; c.fillText(q.k, CX + w / 2 - 46, y + 16); c.textAlign = 'left'; c.font = `88px ${DISPLAY}`; c.fillStyle = P.text; c.direction = /[\u0600-\u06ff]/.test(q.v) ? 'rtl' : 'ltr'; c.fillText(q.v, CX - w / 2 + 46, y + 32); }); });
+    text(s.text, 440, 124, t, { t0: .05 }); s.rows.forEach((q, i) => { const k = outExpo(seg(t, .35 + i * .22, .85 + i * .22)), y = 660 + i * 205; if (k <= 0) return; save(() => { c.globalAlpha *= k; const w = 880 * mix(.7, 1, k); c.fillStyle = PAPER || MUSEUM ? '#FFFFFF' : rgba(P.text, .1); c.shadowColor = 'rgba(0,0,0,.14)'; c.shadowBlur = 28; c.shadowOffsetY = 8; c.beginPath(); c.roundRect(CX - w / 2, y - 82, w, 164, 34); c.fill(); c.shadowColor = 'transparent'; c.direction = 'rtl'; c.textAlign = 'right'; c.font = `700 46px ${BODY}`; c.fillStyle = P.accent; c.fillText(q.k, CX + w / 2 - 46, y + 16); c.textAlign = 'left'; c.font = `88px ${DISPLAY}`; c.fillStyle = P.text; c.direction = /[\u0600-\u06ff]/.test(q.v) ? 'rtl' : 'ltr'; c.fillText(q.v, CX - w / 2 + 46, y + 32); }); });
     const k = outBack(seg(t, 1.3, 1.75)); if (s.cta && k > 0) save(() => { c.translate(CX, 690 + s.rows.length * 205); c.scale(k, k); c.font = `76px ${DISPLAY}`; const w = Math.min(920, c.measureText(s.cta).width + 120); c.fillStyle = P.box; c.beginPath(); c.roundRect(-w / 2, -74, w, 148, 74); c.fill(); c.fillStyle = P.onBox; c.textAlign = 'center'; c.direction = 'rtl'; c.fillText(s.cta, 0, 26, 820); });
+  } },
+  // المدرس المعزول وسط كولاج: العنوان خلف رأسه، الشكل الأحمر وراءه، والغيوم أمامه
+  studio: { d: 3, cues: s => [[.05, 'whoosh'], [.45, s.bg === 'white' ? 'hit' : 'boom'], ...(s.cta ? [[s.ctalt ?? 1.2, 'pop']] : [])], draw(t, d, s) {
+    const bg = s.bg || 'white', ink = STAGE[bg][2], k = outExpo(seg(t, 0, .8)), top = s.top || 700, head = s.head || 370, red = bg === 'red' ? '#111111' : P.accent;
+    stage(bg, s.fromBg, inOut(seg(t, 0, .55)));
+    if (s.shape === 'circle') circle(CX + 150, top + head * .95, 400 * outBack(seg(t, .15, .7)), { fill: red }); if (s.shape === 'bar') save(() => { c.fillStyle = red; const h = (H - top - 90) * outExpo(seg(t, .1, .8)); c.fillRect(CX - 340, H - h, 680, h); }); if (s.shape === 'band') { c.fillStyle = red; const w = W * outExpo(seg(t, .1, .7)); c.fillRect(W - w, top + head * .35, w, 300); }
+    const L = s.text ? s.text.split('|') : [], old = P; P = { ...P, text: ink, ...(bg === 'red' ? { accent: '#FFFFFF', box: '#111111' } : {}) };
+    L.forEach((l, i) => text(l, (s.y || 375) + i * 222, i === L.length - 1 ? 185 : 112, t, { t0: .12 + i * .22, col: ink, max: 960 })); P = old;
+    const base = person(top + 260 * (1 - k), head, s.dx || 0); clouds(Math.max(base - 20, 1330), NOW, 1); clouds(Math.max(base + 130, 1500), NOW * .7 + 40, 1);
+    if (s.cta) { const a = s.ctalt ?? 1.2, q = outBack(seg(t, a, a + .4)); if (q > 0) save(() => { c.translate(CX, 1310); c.scale(q, q); const z = 1 + .025 * Math.sin((t - a) * 7); c.scale(z, z); c.font = `112px ${DISPLAY}`; const w = c.measureText(s.cta).width + 150; c.fillStyle = '#111'; c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = 36; c.beginPath(); c.roundRect(-w / 2, -98, w, 196, 98); c.fill(); c.shadowColor = 'transparent'; c.fillStyle = '#fff'; c.textAlign = 'center'; c.direction = 'rtl'; c.fillText(s.cta, 0, 38); }); }
+  } },
+  // محطتان على منحنى صاعد من اليمين لليسار. a/b: {t, v, at}
+  stations: { d: 4.8, cues: s => [[.05, 'whoosh'], [s.a.lt ?? .3, 'pop'], [s.b.lt ?? 2, 'hit']], draw(t, d, s) {
+    stage('white', s.fromBg, inOut(seg(t, 0, .5))); const p0 = [860, 690], p1 = [250, 470], q = [560, 730], at = [s.a.lt ?? .3, s.b.lt ?? 2], k = inOut(seg(t, at[0] + .3, at[1] + .1)), pt = u => [(1 - u) ** 2 * p0[0] + 2 * u * (1 - u) * q[0] + u * u * p1[0], (1 - u) ** 2 * p0[1] + 2 * u * (1 - u) * q[1] + u * u * p1[1]];
+    save(() => { c.strokeStyle = 'rgba(0,0,0,.16)'; c.lineWidth = 10; c.setLineDash([4, 24]); c.lineCap = 'round'; c.beginPath(); for (let i = 0; i <= 40; i++) c[i ? 'lineTo' : 'moveTo'](...pt(i / 40)); c.stroke(); c.setLineDash([]); c.strokeStyle = P.accent; c.lineWidth = 18; if (k > 0) { c.beginPath(); for (let i = 0; i <= 40; i++) c[i ? 'lineTo' : 'moveTo'](...pt(i / 40 * k)); c.stroke(); circle(...pt(k), 20, { fill: P.accent }); } });
+    [[s.a, p0, '#111111', 760], [s.b, p1, P.accent, 320]].forEach(([e, p, col, x], i) => { const u = outBack(seg(t, at[i], at[i] + .4)); if (u <= 0) return; circle(...p, 38 * u, { fill: '#fff', stroke: col, lw: 14 }); save(() => { c.globalAlpha = cl(u); c.translate(x, p[1] - 225); c.scale(mix(.7, 1, u), mix(.7, 1, u)); c.font = `100px ${DISPLAY}`; const w = c.measureText(e.t).width + 80; c.fillStyle = col; c.beginPath(); c.roundRect(-w / 2, -92, w, 140, 26); c.fill(); c.fillStyle = '#fff'; c.textAlign = 'center'; c.direction = 'rtl'; c.fillText(e.t, 0, 14); c.font = `62px ${DISPLAY}`; c.fillStyle = '#111'; c.fillText(e.v, 0, 124, 520); }); });
+    const base = person(s.top || 850, s.head || 350); clouds(Math.max(base - 20, 1330), NOW, 1); clouds(Math.max(base + 130, 1500), NOW * .7 + 40, 1);
+  } },
+  // معادلة كلامية: طرف = طرف، كل طرف مع نطقه
+  equation: { d: 3.6, cues: s => [[.05, 'whoosh'], [s.a.lt ?? .4, 'pop'], [s.b.lt ?? 1.6, 'boom']], draw(t, d, s) {
+    stage('black', s.fromBg, inOut(seg(t, 0, .5))); const at = [s.a.lt ?? .4, s.b.lt ?? 1.6], B = (str, y, a, bg, ink) => { const k = outBack(seg(t, a, a + .4)); if (k <= 0) return; save(() => { c.globalAlpha = cl(k); c.translate(CX, y); c.scale(k, k); c.font = `165px ${DISPLAY}`; const w = c.measureText(str).width + 110; if (bg) { c.fillStyle = bg; c.fillRect(-w / 2, -140, w, 210); } c.fillStyle = ink; c.textAlign = 'center'; c.direction = 'rtl'; c.fillText(str, 0, 22); }); };
+    circle(CX, 1010, 400 * outBack(seg(t, .1, .7)), { fill: P.accent }); B(s.a.t, 360, at[0], null, '#fff'); const e = outExpo(seg(t, at[1] - .3, at[1])); line(CX - 60 * e, 455, CX + 60 * e, 455, '#fff', 14, e); line(CX - 60 * e, 495, CX + 60 * e, 495, '#fff', 14, e); B(s.b.t, 660, at[1], '#fff', '#111');
+    const base = person(s.top || 800, s.head || 350); clouds(Math.max(base - 20, 1330), NOW, 1); clouds(Math.max(base + 130, 1500), NOW * .7 + 40, 1);
+  } },
+  // اللقطة الأصلية داخل بطاقة (لإثبات المكان). region = [أعلى, أسفل] نسب من الارتفاع
+  frame: { d: 3, cues: () => [[.05, 'whoosh'], [.4, 'hit']], draw(t, d, s) {
+    stage('white', s.fromBg, inOut(seg(t, 0, .5))); const k = s.hold ? 1 : outExpo(seg(t, 0, .6)), [a, b] = s.region || [0, 1], sh = (b - a) * H, w = 940, h = Math.min(1000, w * sh / W), sw = Math.min(W, sh * w / h), y = 700 + 500 * (1 - k), z = 1 + .04 * t / d;
+    save(() => { c.fillStyle = P.accent; const u = W * (s.hold ? 1 : outExpo(seg(t, .1, .7))); c.fillRect(W - u, 1000, u, 250); });
+    save(() => { c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 50; c.shadowOffsetY = 18; c.fillStyle = '#222'; c.beginPath(); c.roundRect(CX - w / 2, y, w, h, 44); c.fill(); c.shadowColor = 'transparent'; c.clip(); c.drawImage(FOOT, (W - sw / z) / 2, a * H + sh * (1 - 1 / z) / 2, sw / z, sh / z, CX - w / 2, y, w, h); });
+    s.text.split('|').forEach((l, i, L) => text(l, 355 + i * 210, i === L.length - 1 ? 165 : 112, t, { t0: .1 + i * .2, max: 960 })); if (s.clouds !== false) clouds(1620, NOW, .9);
   } },
   // 7) الإقفال: الشعار من نفس النقطة + دعوة واحدة + ثبات للقراءة
   outro: { heat: 1, d: 5, cues: () => [[.1, 'whoosh'], [1.2, 'hit'], [2.2, 'pop']], draw(t, d, s) {
@@ -385,10 +431,11 @@ let CAP = [], FOOT = null, FEND = 0, TAIL = [];
 function initEdit(cfg) {
   let acc = 0; cfg.cuts = cfg.cuts.map(([a, b]) => { const q = { a, b, o: acc }; acc += b - a; return q; }); TOTAL = FEND = acc;
   const map = t => { for (const q of cfg.cuts) if (t <= q.b) return q.o + Math.max(0, t - q.a); return TOTAL; };
+  SRC = t => { const q = cfg.cuts.find(q => t < q.o + q.b - q.a) || cfg.cuts[cfg.cuts.length - 1]; return q.a + t - q.o; };
   TL = (cfg.overlays || []).map(s => { const S = SCENES[s.type]; if (!S) throw new Error(`مشهد غير معروف: ${s.type}`); const at = map(s.from), d = map(s.to) - at; if (d < .8) throw new Error(`مدة المشهد ${s.type} عند ${s.from} أقصر من 0.8 ثانية بعد القص`);
     [...(s.steps || []), ...(['cards', 'bubbles'].includes(s.type) ? s.items : [])].forEach(q => { if (q.at != null) q.lt = Math.max(.1, map(q.at) - at); }); return { s, S, at, d, mode: s.mode || 'split' }; }).sort((a, b) => a.at - b.at);
   TL.forEach((e, i) => { if (i && e.at < TL[i - 1].at + TL[i - 1].d - .02) throw new Error(`تداخل: ${TL[i - 1].s.type} مع ${e.s.type}`); });
-  TL.forEach(e => { for (const [k, v] of [['at', 'lt'], ['xAt', 'xlt'], ['yAt', 'ylt']]) if (e.s[k] != null) e.s[v] = Math.max(.1, map(e.s[k]) - e.at); });
+  TL.forEach(e => { for (const z of [e.s.a, e.s.b]) if (z && z.at != null) z.lt = Math.max(.1, map(z.at) - e.at); for (const [k, v] of [['at', 'lt'], ['xAt', 'xlt'], ['yAt', 'ylt'], ['ctaAt', 'ctalt']]) if (e.s[k] != null) e.s[v] = Math.max(.1, map(e.s[k]) - e.at); });
   for (const s of cfg.tail || []) { const S = SCENES[s.type], d = s.d || (typeof S.d === 'function' ? S.d(s) : S.d); TAIL.push({ s, S, at: TOTAL, d, mode: 'tail' }); TOTAL += d; }
   let g = []; const flush = () => { if (g.length) CAP.push({ w: g, a: g[0].a, b: g[g.length - 1].b }); g = []; };
   for (const q of cfg.words || []) { const m = (q.s + q.e) / 2; if (!cfg.cuts.some(k => m >= k.a && m <= k.b)) continue; const w = { w: q.w.trim(), end: /[.؟!،]$/.test(q.w.trim()), a: map(q.s), b: map(q.e) }; if (g.length && (g.length >= 4 || w.a - g[g.length - 1].b > .45 || g.map(z => z.w).join(' ').length + w.w.length > 22 || g[g.length - 1].end)) flush(); g.push(w); } flush();
@@ -401,13 +448,14 @@ function caption(t, y) {
   const q = CAP.find(q => t >= q.a && t < q.b); if (!q) return;
   save(() => { let sz = 92; const M = () => { c.font = `${sz}px ${DISPLAY}`; q.w.forEach(k => k.wd = c.measureText(k.w).width); return q.w.reduce((n, k) => n + k.wd, 0) + sz * .28 * (q.w.length - 1); }; let w = M(); if (w > 880) { sz *= 880 / w; w = M(); }
     const rtl = q.w.some(k => /[\u0600-\u06ff]/.test(k.w)), pop = mix(.9, 1, outExpo(seg(t, q.a, q.a + .2))); c.translate(CX, y); c.scale(pop, pop); let x = rtl ? w / 2 : -w / 2; c.textAlign = 'center'; c.lineJoin = 'round'; c.direction = rtl ? 'rtl' : 'ltr';
-    q.w.forEach((k, i) => { const m = x + (rtl ? -1 : 1) * k.wd / 2, on = t >= k.a && t < (q.w[i + 1]?.a ?? q.b); if (on) { c.fillStyle = P.box; c.beginPath(); c.roundRect(m - k.wd / 2 - 14, -sz * .86, k.wd + 28, sz * 1.2, 14); c.fill(); } else { c.strokeStyle = 'rgba(0,0,0,.75)'; c.lineWidth = 14; c.strokeText(k.w, m, 0); } c.fillStyle = on ? P.onBox : '#fff'; c.fillText(k.w, m, 0); x += (rtl ? -1 : 1) * (k.wd + sz * .28); }); });
+    q.w.forEach((k, i) => { const m = x + (rtl ? -1 : 1) * k.wd / 2, on = t >= k.a && t < (q.w[i + 1]?.a ?? q.b); if (on) { c.fillStyle = P.box; c.beginPath(); c.roundRect(m - k.wd / 2 - 14, -sz * .86, k.wd + 28, sz * 1.2, 14); c.fill(); } else { c.strokeStyle = MUSEUM ? 'rgba(0,0,0,.9)' : 'rgba(0,0,0,.75)'; c.lineWidth = 14; c.strokeText(k.w, m, 0); } c.fillStyle = on ? P.onBox : '#fff'; c.fillText(k.w, m, 0); x += (rtl ? -1 : 1) * (k.wd + sz * .28); }); });
 }
 function footage(x, y, w, h, r, zoom) { // قص cover حول الوجه (focus)
   const [fx, fy] = C.footage.focus || [.5, .38], s = Math.max(w / W, h / H) * zoom, sw = w / s, sh = h / s, sx = cl(W * fx - sw / 2, 0, W - sw), sy = cl(H * fy - sh / 2, 0, H - sh);
   save(() => { c.beginPath(); c.roundRect(x, y, w, h, r); c.clip(); c.drawImage(FOOT, sx, sy, sw, sh, x, y, w, h); });
 }
 function paintEdit(t) {
+  NOW = t;
   const z = TAIL.find(e => t >= e.at && t < e.at + e.d); if (z) { background(t, 1); return save(() => z.S.draw(t - z.at, z.d, z.s)); }
   const e = TL.find(e => t >= e.at && t < e.at + e.d), lt = e ? t - e.at : 0, i = C.cuts.findIndex(q => t < q.o + q.b - q.a), q = C.cuts[Math.max(0, i)], zoom = (i % 2 ? 1.1 : 1) + .03 * (t - q.o) / (q.b - q.a);
   let k = 0; if (e && e.mode === 'split') { const p = TL[TL.indexOf(e) - 1], n = TL[TL.indexOf(e) + 1], j = p && p.mode !== 'over' && e.at - p.at - p.d < .05, l = n && n.mode !== 'over' && n.at - e.at - e.d < .05; k = (j ? 1 : outExpo(seg(lt, 0, .5))) * (l ? 1 : 1 - inOut(seg(lt, e.d - .35, e.d))); }
@@ -417,10 +465,11 @@ function paintEdit(t) {
     footage(mix(0, 50, k), mix(0, 950, k), mix(W, 980, k), mix(H, 800, k), 48 * k, zoom);
     if (e && e.mode === 'over') { const a = seg(lt, 0, .25) * (1 - seg(lt, e.d - .25, e.d)); save(() => { c.globalAlpha = a * .75; const y = (e.s.y || 420) + 40, g = c.createLinearGradient(0, y - 420, 0, y + 520); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.6, 'rgba(0,0,0,.75)'); g.addColorStop(1, 'rgba(0,0,0,.75)'); c.fillStyle = g; c.fillRect(0, y - 420, W, H); }); const old = P; P = { ...P, text: '#FFFFFF', accent: P.box }; save(() => e.S.draw(lt, e.d, e.s)); P = old; }
   }
-  if (!(e && e.s.captions === false)) caption(t, mix(C.captionY || 1430, 1725, k));
+  if (!(e && e.s.captions === false)) caption(t, e && e.s.captionY ? e.s.captionY : mix(C.captionY || 1430, 1725, k));
   if (C.progress !== false) { c.fillStyle = P.accent; c.fillRect(W * (1 - t / TOTAL), 0, W * t / TOTAL, 12); }
 }
-async function frameEdit(t, fps, blur, img) {
+async function frameEdit(t, fps, blur, img, fg) {
+  if (fg) { FG = new Image(); FG.src = fg; await FG.decode(); }
   FOOT = new Image(); FOOT.src = img; await FOOT.decode(); if (!TL.some(e => t >= e.at - .05 && t < e.at + e.d)) blur = 1; return frame(t, fps, blur);
 }
 function paint(ctx, t) {

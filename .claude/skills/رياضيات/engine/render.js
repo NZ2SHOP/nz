@@ -14,9 +14,15 @@ function prepare() { // قص الفيديو الخام → إطارات 1080×19
   const tone = hdr ? 'zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,' : '', n = cfg.cuts.length;
   const fc = `[0:v]fps=${fps},${tone}scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,split=${n}${cfg.cuts.map((_, i) => `[s${i}]`).join('')};[0:a]aresample=48000,highpass=f=80,acompressor=threshold=0.08:ratio=3:attack=5:release=120:makeup=2,asplit=${n}${cfg.cuts.map((_, i) => `[t${i}]`).join('')};` + cfg.cuts.map(([a, b], i) => `[s${i}]trim=${a}:${b},setpts=PTS-STARTPTS[v${i}];[t${i}]atrim=${a}:${b},asetpts=PTS-STARTPTS,afade=t=in:d=0.015,afade=t=out:st=${b - a - .015}:d=0.015[a${i}]`).join(';') + ';' + cfg.cuts.map((_, i) => `[v${i}][a${i}]`).join('') + `concat=n=${n}:v=1:a=1[v][a]`;
   const q = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', src, '-filter_complex', fc, '-map', '[v]', '-q:v', '2', path.join(tmp, 'f%06d.jpg'), '-map', '[a]', path.join(tmp, 'voice.wav')], { stdio: 'inherit' }); if (q.status) process.exit(1);
+  if (cfg.footage.matte) { // المدرس المعزول: PNG شفاف لكل إطار، بنفس القص
+    const m = path.resolve(HERE, cfg.footage.matte), [w, h] = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', m]).stdout.toString().trim().split(',');
+    const g = `[0:v]fps=${fps},scale=${w}:${h},format=rgb24[c];[1:v]fps=${fps},format=gray[m];[c][m]alphamerge,split=${n}${cfg.cuts.map((_, i) => `[s${i}]`).join('')};` + cfg.cuts.map(([a, b], i) => `[s${i}]trim=${a}:${b},setpts=PTS-STARTPTS[v${i}]`).join(';') + ';' + cfg.cuts.map((_, i) => `[v${i}]`).join('') + `concat=n=${n}:v=1[v]`;
+    if (spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', src, '-i', m, '-filter_complex', g, '-map', '[v]', '-compression_level', '1', path.join(tmp, 'm%06d.png')], { stdio: 'inherit' }).status) process.exit(1);
+  }
 }
 if (cfg.footage) prepare();
 const b64 = (f, m) => `data:${m};base64,` + fs.readFileSync(f).toString('base64');
+const fgOf = f => { const m = f.replace(/f(\d+)\.jpg$/, 'm$1.png'); return cfg.footage && cfg.footage.matte && fs.existsSync(m) ? b64(m, 'image/png') : null; };
 const font = (fam, f, w) => ['arabic', 'latin'].map(s => `@font-face{font-family:${fam};font-weight:${w};src:url(${b64(path.join(__dirname, 'fonts', `${f.replace('*', s)}`), 'font/woff2')});${s === 'arabic' ? 'unicode-range:U+0600-06FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC' : 'unicode-range:U+0000-00FF,U+2000-206F'}}`).join('');
 
 function sfx(cues, total, file) { // مؤثرات مولّدة: نظيفة الحقوق
@@ -46,7 +52,7 @@ function sfx(cues, total, file) { // مؤثرات مولّدة: نظيفة ال�
   if (rest.includes('--board')) { // ستوري بورد: لقطات ثابتة فقط، بدون فيديو. out = مجلد
     fs.mkdirSync(out, { recursive: true }); const shots = info.scenes.map(s => ({ ...s, t: s.at + Math.max(s.d * .72, s.d - .4) }));
     if (cfg.footage) { const end = cfg.cuts.reduce((n, [a, b]) => n + b - a, 0), gaps = []; let p = 0; for (const s of info.scenes) { if (s.at - p > .6) gaps.push([p, s.at]); p = s.at + s.d; } if (end - p > .6) gaps.push([p, end]); gaps.forEach(([a, b]) => shots.push({ type: 'speaker', at: a, d: b - a, t: (a + b) / 2 })); shots.sort((a, b) => a.at - b.at); }
-    for (const [i, s] of shots.entries()) { const im = path.join(tmp, `f${String(Math.floor(s.t * fps) + 1).padStart(6, '0')}.jpg`), u = await page.evaluate(([t, f, g]) => g ? frameEdit(t, f, 1, g) : frame(t, f, 1), [s.t, fps, cfg.footage && fs.existsSync(im) ? b64(im, 'image/jpeg') : null]); s.file = `${String(i + 1).padStart(2, '0')}.jpg`; fs.writeFileSync(path.join(out, s.file), Buffer.from(u.split(',')[1], 'base64')); }
+    for (const [i, s] of shots.entries()) { const im = path.join(tmp, `f${String(Math.floor(s.t * fps) + 1).padStart(6, '0')}.jpg`), u = await page.evaluate(([t, f, g, m]) => g ? frameEdit(t, f, 1, g, m) : frame(t, f, 1), [s.t, fps, cfg.footage && fs.existsSync(im) ? b64(im, 'image/jpeg') : null, fgOf(im)]); s.file = `${String(i + 1).padStart(2, '0')}.jpg`; fs.writeFileSync(path.join(out, s.file), Buffer.from(u.split(',')[1], 'base64')); }
     fs.writeFileSync(path.join(out, 'shots.json'), JSON.stringify(shots, null, 1)); console.log('ستوري بورد:', shots.length, 'لقطة'); await browser.close(); return;
   }
   const wav = out + '.sfx.wav'; sfx(info.cues, info.total, wav);
@@ -60,7 +66,7 @@ function sfx(cues, total, file) { // مؤثرات مولّدة: نظيفة ال�
   ff.stdin.on('error', () => {});
   for (let i = 0; i < total; i++) {
     const img = path.join(tmp, `f${String(i + 1).padStart(6, '0')}.jpg`);
-    const u = await page.evaluate(([t, f, b, g]) => g ? frameEdit(t, f, b, g) : frame(t, f, b), [i / fps, fps, blur, cfg.footage && fs.existsSync(img) ? b64(img, 'image/jpeg') : null]);
+    const u = await page.evaluate(([t, f, b, g, m]) => g ? frameEdit(t, f, b, g, m) : frame(t, f, b), [i / fps, fps, blur, cfg.footage && fs.existsSync(img) ? b64(img, 'image/jpeg') : null, fgOf(img)]);
     if (!ff.stdin.write(Buffer.from(u.split(',')[1], 'base64'))) await Promise.race([new Promise(r => ff.stdin.once('drain', r)), done]);
     if (i % (fps * 5) === 0) console.log(`${i}/${total}`);
   }

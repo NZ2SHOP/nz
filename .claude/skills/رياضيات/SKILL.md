@@ -55,9 +55,20 @@ description: مونتاج وموشن جرافيك لصفحة مدرس رياضي
 | `locate` | `text`, `x`, `y`, `xAt`, `yAt` | مكان الدورة كنقطة إحداثية ودبوس |
 | `date` | `text`, `days`, `day`, `big`, `at` | موعد على شبكة الشهر |
 | `info` | `text`, `rows[{k,v}]`, `cta` | بطاقة ملخص للحفظ، عادة في `tail` |
+| `studio` | `text`, `bg` white/black/red, `fromBg`, `shape` circle/bar/band, `top`, `head`, `cta`, `ctaAt` | المدرس معزولاً وسط كولاج (ثيم museum) |
+| `stations` | `a{t,v,at}`, `b{t,v,at}` | محطتان على منحنى: قبل/بعد، أول/ثاني |
+| `equation` | `a{t,at}`, `b{t,at}` | معادلة كلامية: طرف = طرف |
+| `frame` | `text`, `region[أعلى,أسفل]`, `hold` | اللقطة الأصلية داخل بطاقة، لإثبات المكان |
 | `cards` | `items[{img,label,at}]`, `gather` | قائمة دروس أو ملازم |
 | `cutout` | `img` (PNG شفاف), `text`, `dark`, `shape:"bar"` | افتتاحية ثيم museum |
 | `dot` `chaos` `pain` `twist` `drop` `reveal` `outro` | انظر `examples/` | قصة موشن كاملة بدون فيديو (`scenes` بدل `footage`) |
+
+## عزل المدرس (وضع studio)
+يفيد إذا كان الفيديو ممنتجاً سابقاً وعليه عناوين ملصوقة، أو الخلفية ضعيفة، أو الدقة منخفضة.
+1. `python3 engine/matte.py raw.mp4 work/matte.mkv --model rvm_mobilenetv3_fp32.onnx` (رابط النموذج داخل الملف)، ثم `"matte": "matte.mkv"` في `footage`.
+2. `footage.track`: سطر لكل كادر في المصدر `{from, top, h, x, cut}` كنسب: أعلى الرأس، ارتفاع الرأس، مركزه، وآخر سطر نظيف فوق العنوان الملصوق.
+3. غطِّ الفيديو كله بمشاهد `mode: "full"` متلاصقة، و`fromBg` = لون المشهد السابق.
+لا تكرّر نفس الأسلوب لفيديوين متتاليين لنفس المدرس إلا إذا طلب.
 
 ## حدود لا تُكسر
 - لا أرقام أو نتائج طلاب أو شهادات غير موثّقة من المستخدم. لا يوجد رقم = لا يوجد مشهد `count`/`bars`.

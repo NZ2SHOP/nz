@@ -38,7 +38,9 @@ description: مونتاج وموشن جرافيك لصفحة مدرس رياضي
 - `mode`: `split` المدرس في بطاقة تحت والسبورة فوق (الافتراضي للشرح) · `over` فوق الفيديو (`title` فقط) · `full` يغطي الفيديو والصوت مستمر (أقصى 4 ثواني متصلة إلا للرسم البياني).
 - `at` = لحظة نطق المدرس للخطوة، من `words.json`. المعادلة تظهر **مع** الكلمة، لا قبلها.
 - `[كلمة]` = الكلمة المحورية (مربع يمسح خلفها). واحدة لكل سطر.
-- خيارات: `sfxVolume` (0.3)، `musicVolume` (0.25)، `progress: false`، و`captions: false` داخل مشهد `full`.
+- خيارات: `sfxVolume` (0.3)، `musicVolume` (0.25)، `progress: false`، `captionY`، و`captions: false` داخل أي مشهد نصه يكرر الكلام.
+- `tail`: مشاهد بعد انتهاء كلام المدرس (بطاقة ملخص أو `outro`).
+- وجه المدرس لا يُغطّى أبداً: في `title` فوق الفيديو اضبط `y` تحت الذقن.
 
 ## المشاهد
 | النوع | الحقول | الاستخدام |
@@ -49,6 +51,10 @@ description: مونتاج وموشن جرافيك لصفحة مدرس رياضي
 | `plot` | `text`, `fn`, `x`, `y`, `tex`, `points[{x,y,tex,dx,dy}]` | رسم دالة، بين 4 و6 ثواني. المحرك يرفض نقطة خارج المنحنى |
 | `count` | `value`, `prefix`, `suffix`, `text`, `after` | رقم مفاجئ |
 | `bars` | `values[{v,label}]`, `list`, `suffix`, `arrow` | مقارنة بأرقام حقيقية |
+| `bubbles` | `items[{label,at,hot}]` | أسئلة الطلاب كرسائل |
+| `locate` | `text`, `x`, `y`, `xAt`, `yAt` | مكان الدورة كنقطة إحداثية ودبوس |
+| `date` | `text`, `days`, `day`, `big`, `at` | موعد على شبكة الشهر |
+| `info` | `text`, `rows[{k,v}]`, `cta` | بطاقة ملخص للحفظ، عادة في `tail` |
 | `cards` | `items[{img,label,at}]`, `gather` | قائمة دروس أو ملازم |
 | `cutout` | `img` (PNG شفاف), `text`, `dark`, `shape:"bar"` | افتتاحية ثيم museum |
 | `dot` `chaos` `pain` `twist` `drop` `reveal` `outro` | انظر `examples/` | قصة موشن كاملة بدون فيديو (`scenes` بدل `footage`) |

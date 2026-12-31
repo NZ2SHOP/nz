@@ -40,27 +40,27 @@ function sfx(cues, total, file) { // مؤثرات مولّدة: نظيفة ال�
   await page.setContent(`<style>${font('Lalezar', 'lalezar-*-400-normal.woff2', 400)}${font('Cairo', 'cairo-*-700-normal.woff2', 700)}</style><script>window.MathJax={svg:{fontCache:'none'},startup:{typeset:false}}</script><script>${fs.readFileSync(path.join(__dirname, 'vendor/mathjax-tex-svg.js'), 'utf8').replace(/<\/script/gi, '<\\/script')}</script><script>${fs.readFileSync(path.join(__dirname, 'engine.js'), 'utf8')}</script>`);
   await page.evaluate(() => MathJax.startup.promise);
   const lg = cfg.brand.logo && path.resolve(path.dirname(cfgPath), cfg.brand.logo);
-  const imgs = {}; for (const q of [...(cfg.scenes || []), ...(cfg.overlays || [])].flatMap(q => [q, ...(q.items || [])])) if (q.img) { const f = path.resolve(HERE, q.img); if (!fs.existsSync(f)) { console.error('صورة ناقصة:', q.img); process.exit(1); } imgs[q.img] = b64(f, /png$/i.test(f) ? 'image/png' : /webp$/i.test(f) ? 'image/webp' : 'image/jpeg'); }
+  const imgs = {}; for (const q of [...(cfg.scenes || []), ...(cfg.overlays || []), ...(cfg.tail || [])].flatMap(q => [q, ...(q.items || [])])) if (q.img) { const f = path.resolve(HERE, q.img); if (!fs.existsSync(f)) { console.error('صورة ناقصة:', q.img); process.exit(1); } imgs[q.img] = b64(f, /png$/i.test(f) ? 'image/png' : /webp$/i.test(f) ? 'image/webp' : 'image/jpeg'); }
   const info = await page.evaluate(([a, l, m]) => init(a, l, m), [cfg, lg && b64(lg, lg.endsWith('.svg') ? 'image/svg+xml' : lg.endsWith('.png') ? 'image/png' : 'image/jpeg'), imgs]);
   console.log(info.scenes.map(s => `${s.at.toFixed(2)}s ${s.type} (${s.d.toFixed(2)})`).join('\n'), `\nالمدة: ${info.total.toFixed(2)}s`);
   if (rest.includes('--board')) { // ستوري بورد: لقطات ثابتة فقط، بدون فيديو. out = مجلد
-    fs.mkdirSync(out, { recursive: true }); const shots = info.scenes.map(s => ({ ...s, t: s.at + s.d * .72 }));
-    if (cfg.footage) { const gaps = []; let p = 0; for (const s of info.scenes) { if (s.at - p > .6) gaps.push([p, s.at]); p = s.at + s.d; } if (info.total - p > .6) gaps.push([p, info.total]); gaps.forEach(([a, b]) => shots.push({ type: 'speaker', at: a, d: b - a, t: (a + b) / 2 })); shots.sort((a, b) => a.at - b.at); }
-    for (const [i, s] of shots.entries()) { const im = path.join(tmp, `f${String(Math.floor(s.t * fps) + 1).padStart(6, '0')}.jpg`), u = await page.evaluate(([t, f, g]) => g ? frameEdit(t, f, 1, g) : frame(t, f, 1), [s.t, fps, cfg.footage ? b64(im, 'image/jpeg') : null]); s.file = `${String(i + 1).padStart(2, '0')}.jpg`; fs.writeFileSync(path.join(out, s.file), Buffer.from(u.split(',')[1], 'base64')); }
+    fs.mkdirSync(out, { recursive: true }); const shots = info.scenes.map(s => ({ ...s, t: s.at + Math.max(s.d * .72, s.d - .4) }));
+    if (cfg.footage) { const end = cfg.cuts.reduce((n, [a, b]) => n + b - a, 0), gaps = []; let p = 0; for (const s of info.scenes) { if (s.at - p > .6) gaps.push([p, s.at]); p = s.at + s.d; } if (end - p > .6) gaps.push([p, end]); gaps.forEach(([a, b]) => shots.push({ type: 'speaker', at: a, d: b - a, t: (a + b) / 2 })); shots.sort((a, b) => a.at - b.at); }
+    for (const [i, s] of shots.entries()) { const im = path.join(tmp, `f${String(Math.floor(s.t * fps) + 1).padStart(6, '0')}.jpg`), u = await page.evaluate(([t, f, g]) => g ? frameEdit(t, f, 1, g) : frame(t, f, 1), [s.t, fps, cfg.footage && fs.existsSync(im) ? b64(im, 'image/jpeg') : null]); s.file = `${String(i + 1).padStart(2, '0')}.jpg`; fs.writeFileSync(path.join(out, s.file), Buffer.from(u.split(',')[1], 'base64')); }
     fs.writeFileSync(path.join(out, 'shots.json'), JSON.stringify(shots, null, 1)); console.log('ستوري بورد:', shots.length, 'لقطة'); await browser.close(); return;
   }
   const wav = out + '.sfx.wav'; sfx(info.cues, info.total, wav);
   const args = ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-r', fps, '-i', '-'], silent = rest.includes('--silent');
   if (cfg.footage) { // الصوت الأساسي هو المدرس؛ الموسيقى تنخفض تحته تلقائياً
     args.push('-i', wav, '-i', path.join(tmp, 'voice.wav')); if (music) args.push('-stream_loop', '-1', '-i', music); const v = cfg.sfxVolume ?? .3;
-    args.push('-filter_complex', (music ? `[2:a]asplit[v1][v2];[3:a]volume=${cfg.musicVolume ?? .25}[m];[m][v2]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=350[d];[1:a]volume=${v}[s];[v1][s][d]amix=inputs=3` : `[1:a]volume=${v}[s];[2:a][s]amix=inputs=2`) + ':duration=first:normalize=0,loudnorm=I=-14:TP=-1.5,aresample=48000[a]', '-map', '0:v', '-map', '[a]', '-c:a', 'aac', '-b:a', '192k');
+    args.push('-filter_complex', (music ? `[2:a]apad,asplit[v1][v2];[3:a]volume=${cfg.musicVolume ?? .25}[m];[m][v2]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=350[d];[1:a]volume=${v}[s];[s][v1][d]amix=inputs=3` : `[1:a]volume=${v}[s];[2:a]apad[p];[s][p]amix=inputs=2`) + ':duration=first:normalize=0,loudnorm=I=-14:TP=-1.5,aresample=48000[a]', '-map', '0:v', '-map', '[a]', '-c:a', 'aac', '-b:a', '192k');
   } else if (!silent) { args.push('-i', wav); if (music) args.push('-stream_loop', '-1', '-i', music); args.push('-filter_complex', (music ? `[2:a]volume=0.8,afade=t=out:st=${info.total - 1}:d=1[m];[1:a]volume=0.6[s];[s][m]amix=inputs=2:duration=first:normalize=0` : '[1:a]anull') + ',loudnorm=I=-14:TP=-1.5,aresample=48000[a]', '-map', '0:v', '-map', '[a]', '-c:a', 'aac', '-b:a', '192k'); }
   args.push('-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', '-movflags', '+faststart', '-t', info.total, out);
   const ff = spawn('ffmpeg', args.map(String), { stdio: ['pipe', 'inherit', 'inherit'] }), done = new Promise(r => ff.on('close', r)), total = Math.round(info.total * fps);
   ff.stdin.on('error', () => {});
   for (let i = 0; i < total; i++) {
-    const img = path.join(tmp, `f${String(i + 1).padStart(6, '0')}.jpg`); if (cfg.footage && !fs.existsSync(img)) break;
-    const u = await page.evaluate(([t, f, b, g]) => g ? frameEdit(t, f, b, g) : frame(t, f, b), [i / fps, fps, blur, cfg.footage ? b64(img, 'image/jpeg') : null]);
+    const img = path.join(tmp, `f${String(i + 1).padStart(6, '0')}.jpg`);
+    const u = await page.evaluate(([t, f, b, g]) => g ? frameEdit(t, f, b, g) : frame(t, f, b), [i / fps, fps, blur, cfg.footage && fs.existsSync(img) ? b64(img, 'image/jpeg') : null]);
     if (!ff.stdin.write(Buffer.from(u.split(',')[1], 'base64'))) await Promise.race([new Promise(r => ff.stdin.once('drain', r)), done]);
     if (i % (fps * 5) === 0) console.log(`${i}/${total}`);
   }

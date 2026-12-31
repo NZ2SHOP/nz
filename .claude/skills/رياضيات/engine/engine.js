@@ -339,7 +339,7 @@ const SCENES = {
   date: { d: 2.6, cues: s => [[.05, 'whoosh'], [s.lt ?? .9, 'hit']], draw(t, d, s) {
     const o = 1 - seg(t, d - .25, d), a = s.lt ?? .9, n = s.days, cw = 140, x0 = CX + 3 * cw, y0 = 640, fade = seg(t, a, a + .3), pos = i => [x0 - (i % 7) * cw, y0 + Math.floor(i / 7) * 128];
     text(s.text, 400, 120, t, { t0: .05, out: d - .25 });
-    save(() => { c.globalAlpha = o; c.textAlign = 'center'; c.direction = 'ltr'; for (let i = 0; i < n; i++) { const [x, y] = pos(i), hit = i + 1 === s.day; c.globalAlpha = o * outExpo(seg(t, .1 + i * .012, .4 + i * .012)) * (hit ? 1 : mix(.75, .3, fade)); c.font = `${hit ? mix(64, 92, outBack(fade)) : 64}px ${DISPLAY}`; c.fillStyle = hit && fade ? P.accent : P.text; c.fillText(i + 1, x, y + 24); }
+    save(() => { c.globalAlpha = o; c.textAlign = 'center'; c.direction = 'ltr'; for (let i = 0; i < n; i++) { const [x, y] = pos(i), hit = i + 1 === s.day; c.globalAlpha = o * outExpo(seg(t, .1 + i * .012, .4 + i * .012)) * mix(.75, hit ? 1 : .3, fade); c.font = `${hit ? mix(64, 92, outBack(fade)) : 64}px ${DISPLAY}`; c.fillStyle = hit && fade ? P.accent : P.text; c.fillText(i + 1, x, y + 24); }
       const [x, y] = pos(s.day - 1), k = inOut(seg(t, a, a + .45)); c.globalAlpha = o; c.strokeStyle = '#E5312B'; c.lineWidth = 13; c.lineCap = 'round'; c.beginPath(); for (let j = 0; j <= 70 * k; j++) { const u = j / 70, th = -2.2 + u * TAU * 1.12, rr = 78 + 12 * u; c[j ? 'lineTo' : 'moveTo'](x + rr * 1.05 * Math.cos(th), y + 3 + rr * .86 * Math.sin(th)); } if (k > 0) c.stroke();
       const b = outBack(seg(t, a + .25, a + .7)); if (b > 0) save(() => { c.globalAlpha = o * cl(b); c.translate(CX, 1390); c.scale(b, b); c.font = `190px ${DISPLAY}`; const w = c.measureText(s.big).width + 110; c.fillStyle = P.accent; c.beginPath(); c.roundRect(-w / 2, -125, w, 230, 40); c.fill(); c.fillStyle = P.onAccent; c.fillText(s.big, 0, 58); }); });
   } },
@@ -393,6 +393,7 @@ function initEdit(cfg) {
   let g = []; const flush = () => { if (g.length) CAP.push({ w: g, a: g[0].a, b: g[g.length - 1].b }); g = []; };
   for (const q of cfg.words || []) { const m = (q.s + q.e) / 2; if (!cfg.cuts.some(k => m >= k.a && m <= k.b)) continue; const w = { w: q.w.trim(), end: /[.؟!،]$/.test(q.w.trim()), a: map(q.s), b: map(q.e) }; if (g.length && (g.length >= 4 || w.a - g[g.length - 1].b > .45 || g.map(z => z.w).join(' ').length + w.w.length > 22 || g[g.length - 1].end)) flush(); g.push(w); } flush();
   CAP.forEach(q => q.w.forEach(k => k.w = k.w.replace(/[،.]$/, '')));
+  CAP = CAP.filter(q => !TL.some(e => e.s.captions === false && (q.a + q.b) / 2 >= e.at && (q.a + q.b) / 2 < e.at + e.d));
   CAP.forEach((q, i) => q.b = Math.min(q.b + .35, CAP[i + 1]?.a ?? FEND));
   const ALL = [...TL, ...TAIL]; return { total: TOTAL, scenes: ALL.map(e => ({ type: `${e.s.type}/${e.mode}`, at: e.at, d: e.d })), cues: ALL.flatMap(e => e.S.cues(e.s, e.d).filter(([t]) => t < e.d).map(([t, n]) => [e.at + t, n])) };
 }
@@ -409,12 +410,12 @@ function footage(x, y, w, h, r, zoom) { // قص cover حول الوجه (focus)
 function paintEdit(t) {
   const z = TAIL.find(e => t >= e.at && t < e.at + e.d); if (z) { background(t, 1); return save(() => z.S.draw(t - z.at, z.d, z.s)); }
   const e = TL.find(e => t >= e.at && t < e.at + e.d), lt = e ? t - e.at : 0, i = C.cuts.findIndex(q => t < q.o + q.b - q.a), q = C.cuts[Math.max(0, i)], zoom = (i % 2 ? 1.1 : 1) + .03 * (t - q.o) / (q.b - q.a);
-  let k = 0; if (e && e.mode === 'split') { const p = TL[TL.indexOf(e) - 1], n = TL[TL.indexOf(e) + 1], j = p && p.mode === 'split' && e.at - p.at - p.d < .05, l = n && n.mode === 'split' && n.at - e.at - e.d < .05; k = (j ? 1 : outExpo(seg(lt, 0, .5))) * (l ? 1 : 1 - inOut(seg(lt, e.d - .35, e.d))); }
+  let k = 0; if (e && e.mode === 'split') { const p = TL[TL.indexOf(e) - 1], n = TL[TL.indexOf(e) + 1], j = p && p.mode !== 'over' && e.at - p.at - p.d < .05, l = n && n.mode !== 'over' && n.at - e.at - e.d < .05; k = (j ? 1 : outExpo(seg(lt, 0, .5))) * (l ? 1 : 1 - inOut(seg(lt, e.d - .35, e.d))); }
   if (e && e.mode === 'full') { background(t, e.S.heat || 0); save(() => e.S.draw(lt, e.d, e.s)); }
   else {
     if (k > 0) { background(t, 1); save(() => { c.globalAlpha = k; c.beginPath(); c.rect(0, 0, W, 940); c.clip(); c.translate(W * .16, -94); c.scale(.68, .68); e.S.draw(lt, e.d, e.s); }); }
     footage(mix(0, 50, k), mix(0, 950, k), mix(W, 980, k), mix(H, 800, k), 48 * k, zoom);
-    if (e && e.mode === 'over') { const a = seg(lt, 0, .25) * (1 - seg(lt, e.d - .25, e.d)); save(() => { c.globalAlpha = a * .75; const y = (e.s.y || 420) + 40, g = c.createLinearGradient(0, y - 420, 0, y + 520); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.6, 'rgba(0,0,0,.75)'); g.addColorStop(1, 'rgba(0,0,0,.75)'); c.fillStyle = g; c.fillRect(0, y - 420, W, H); }); const old = P.text; P.text = '#FFFFFF'; save(() => e.S.draw(lt, e.d, e.s)); P.text = old; }
+    if (e && e.mode === 'over') { const a = seg(lt, 0, .25) * (1 - seg(lt, e.d - .25, e.d)); save(() => { c.globalAlpha = a * .75; const y = (e.s.y || 420) + 40, g = c.createLinearGradient(0, y - 420, 0, y + 520); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.6, 'rgba(0,0,0,.75)'); g.addColorStop(1, 'rgba(0,0,0,.75)'); c.fillStyle = g; c.fillRect(0, y - 420, W, H); }); const old = P; P = { ...P, text: '#FFFFFF', accent: P.box }; save(() => e.S.draw(lt, e.d, e.s)); P = old; }
   }
   if (!(e && e.s.captions === false)) caption(t, mix(C.captionY || 1430, 1725, k));
   if (C.progress !== false) { c.fillStyle = P.accent; c.fillRect(W * (1 - t / TOTAL), 0, W * t / TOTAL, 12); }

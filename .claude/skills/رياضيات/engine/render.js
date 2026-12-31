@@ -12,7 +12,7 @@ function prepare() { // قص الفيديو الخام → إطارات 1080×19
   const probe = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_transfer:format=duration', '-of', 'default=nw=1', src]).stdout.toString(), hdr = /arib-std-b67|smpte2084/.test(probe), dur = +/duration=([\d.]+)/.exec(probe)[1];
   cfg.cuts = (cfg.cuts && cfg.cuts.length ? cfg.cuts : [[0, dur]]).map(([a, b]) => [Math.round(a * fps) / fps, Math.round(Math.min(b, dur) * fps) / fps]).filter(([a, b]) => b > a);
   const tone = hdr ? 'zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,' : '', n = cfg.cuts.length;
-  const fc = `[0:v]fps=${fps},${tone}scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,split=${n}${cfg.cuts.map((_, i) => `[s${i}]`).join('')};[0:a]aresample=48000,highpass=f=80,asplit=${n}${cfg.cuts.map((_, i) => `[t${i}]`).join('')};` + cfg.cuts.map(([a, b], i) => `[s${i}]trim=${a}:${b},setpts=PTS-STARTPTS[v${i}];[t${i}]atrim=${a}:${b},asetpts=PTS-STARTPTS,afade=t=in:d=0.015,afade=t=out:st=${b - a - .015}:d=0.015[a${i}]`).join(';') + ';' + cfg.cuts.map((_, i) => `[v${i}][a${i}]`).join('') + `concat=n=${n}:v=1:a=1[v][a]`;
+  const fc = `[0:v]fps=${fps},${tone}scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,split=${n}${cfg.cuts.map((_, i) => `[s${i}]`).join('')};[0:a]aresample=48000,highpass=f=80,acompressor=threshold=0.08:ratio=3:attack=5:release=120:makeup=2,asplit=${n}${cfg.cuts.map((_, i) => `[t${i}]`).join('')};` + cfg.cuts.map(([a, b], i) => `[s${i}]trim=${a}:${b},setpts=PTS-STARTPTS[v${i}];[t${i}]atrim=${a}:${b},asetpts=PTS-STARTPTS,afade=t=in:d=0.015,afade=t=out:st=${b - a - .015}:d=0.015[a${i}]`).join(';') + ';' + cfg.cuts.map((_, i) => `[v${i}][a${i}]`).join('') + `concat=n=${n}:v=1:a=1[v][a]`;
   const q = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', src, '-filter_complex', fc, '-map', '[v]', '-q:v', '2', path.join(tmp, 'f%06d.jpg'), '-map', '[a]', path.join(tmp, 'voice.wav')], { stdio: 'inherit' }); if (q.status) process.exit(1);
 }
 if (cfg.footage) prepare();
@@ -53,7 +53,7 @@ function sfx(cues, total, file) { // مؤثرات مولّدة: نظيفة ال�
   const args = ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-r', fps, '-i', '-'], silent = rest.includes('--silent');
   if (cfg.footage) { // الصوت الأساسي هو المدرس؛ الموسيقى تنخفض تحته تلقائياً
     args.push('-i', wav, '-i', path.join(tmp, 'voice.wav')); if (music) args.push('-stream_loop', '-1', '-i', music); const v = cfg.sfxVolume ?? .3;
-    args.push('-filter_complex', (music ? `[2:a]apad,asplit[v1][v2];[3:a]volume=${cfg.musicVolume ?? .25}[m];[m][v2]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=350[d];[1:a]volume=${v}[s];[s][v1][d]amix=inputs=3` : `[1:a]volume=${v}[s];[2:a]apad[p];[s][p]amix=inputs=2`) + ':duration=first:normalize=0,loudnorm=I=-14:TP=-1.5,aresample=48000[a]', '-map', '0:v', '-map', '[a]', '-c:a', 'aac', '-b:a', '192k');
+    args.push('-filter_complex', (music ? `[2:a]apad,asplit[v1][v2];[3:a]volume=${cfg.musicVolume ?? .25}[m];[m][v2]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=350[d];[1:a]volume=${v}[s];[s][v1][d]amix=inputs=3` : `[1:a]volume=${v}[s];[2:a]apad[p];[s][p]amix=inputs=2`) + ':duration=first:normalize=0,aresample=48000[a]', '-map', '0:v', '-map', '[a]', '-c:a', 'aac', '-b:a', '192k');
   } else if (!silent) { args.push('-i', wav); if (music) args.push('-stream_loop', '-1', '-i', music); args.push('-filter_complex', (music ? `[2:a]volume=0.8,afade=t=out:st=${info.total - 1}:d=1[m];[1:a]volume=0.6[s];[s][m]amix=inputs=2:duration=first:normalize=0` : '[1:a]anull') + ',loudnorm=I=-14:TP=-1.5,aresample=48000[a]', '-map', '0:v', '-map', '[a]', '-c:a', 'aac', '-b:a', '192k'); }
   args.push('-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', '-movflags', '+faststart', '-t', info.total, out);
   const ff = spawn('ffmpeg', args.map(String), { stdio: ['pipe', 'inherit', 'inherit'] }), done = new Promise(r => ff.on('close', r)), total = Math.round(info.total * fps);
@@ -65,6 +65,11 @@ function sfx(cues, total, file) { // مؤثرات مولّدة: نظيفة ال�
     if (i % (fps * 5) === 0) console.log(`${i}/${total}`);
   }
   ff.stdin.end(); const code = await done; await browser.close(); fs.unlinkSync(wav); if (code) process.exit(code);
+  if (cfg.footage) { // ضبط نهائي على -14 LUFS: قياس ثم رفع ثم محدد ذروة
+    const lufs = f => +/I:\s+(-?[\d.]+) LUFS\s+Threshold/.exec(spawnSync('ffmpeg', ['-hide_banner', '-i', f, '-af', 'ebur128', '-f', 'null', '-']).stderr.toString().split('Summary:')[1])[1]; let g = -14 - lufs(out); const fix = path.join(tmp, 'fix.mp4');
+    for (let i = 0; i < 3; i++) { spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', out, '-c:v', 'copy', '-af', `volume=${g}dB,alimiter=limit=0.82:attack=3:release=60:level=false,aresample=48000`, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', fix], { stdio: 'inherit' }); const d = -14 - lufs(fix); if (Math.abs(d) < .4) break; g += d; }
+    fs.copyFileSync(fix, out); console.log('الصوت:', lufs(out), 'LUFS');
+  }
   if (sheet) spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', out, '-vf', 'fps=2,scale=216:-1,tile=10x' + Math.ceil(info.total * 2 / 10), '-frames:v', '1', sheet], { stdio: 'inherit' });
   console.log('تم:', out);
 })().catch(e => { console.error(e); process.exit(1); });
